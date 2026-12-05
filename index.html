@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hypothesis Test Visualizer</title>
+<meta name="description" content="Visualize a hypothesis test with the rejection-region method or the p-value method for z, t, chi-square and F tests.">
+<style>
+  :root {
+    --ink: #1a1a1a;
+    --muted: #4a4a4a;
+    --line: #d0d0d0;
+    --bg: #f7f7f5;
+    --panel: #ffffff;
+    --reject: #b42318;
+    --reject-bg: #fde2e1;
+    --pval: #1d4ed8;
+    --pval-bg: rgba(29, 78, 216, 0.30);
+    --accent: #c2410c; /* OSU-ish orange, used sparingly */
+    --ok: #166534;
+    --focus: #1d4ed8;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { font-size: 16px; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.5;
+  }
+  header { padding: 1.25rem 1.5rem 0.5rem; max-width: 1200px; margin: 0 auto; }
+  header h1 { margin: 0 0 0.25rem; font-size: 1.6rem; }
+  header p { margin: 0; color: var(--muted); max-width: 70ch; }
+  main {
+    max-width: 1200px; margin: 0 auto; padding: 1rem 1.5rem 2rem;
+    display: grid; grid-template-columns: 340px 1fr; gap: 1.25rem; align-items: start;
+  }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; }
+  .controls .panel + .panel { margin-top: 1rem; }
+  fieldset { border: 0; padding: 0; margin: 0 0 1rem; }
+  legend, .label { font-weight: 650; margin-bottom: 0.35rem; display: block; padding: 0; }
+  .seg { display: flex; border: 1px solid var(--ink); border-radius: 8px; overflow: hidden; }
+  .seg label { flex: 1; text-align: center; cursor: pointer; position: relative; }
+  .seg input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+  .seg span { display: block; padding: 0.45rem 0.3rem; font-size: 0.92rem; border-left: 1px solid var(--ink); }
+  .seg label:first-child span { border-left: 0; }
+  .seg input:checked + span { background: var(--ink); color: #fff; font-weight: 600; }
+  .seg input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: -3px; }
+  select, input[type=number], input[type=text] {
+    font: inherit; padding: 0.4rem 0.5rem; border: 1px solid #8a8a8a; border-radius: 6px; width: 100%; background: #fff; color: var(--ink);
+  }
+  select:focus-visible, input:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .row { display: flex; gap: 0.6rem; }
+  .row > div { flex: 1; }
+  .field { margin-bottom: 0.75rem; }
+  .field label { display: block; font-size: 0.9rem; font-weight: 600; margin-bottom: 0.2rem; }
+  .hint { font-size: 0.82rem; color: var(--muted); margin: 0.25rem 0 0; }
+  .chips { display: flex; gap: 0.4rem; margin-top: 0.4rem; }
+  button {
+    font: inherit; cursor: pointer; border-radius: 6px; border: 1px solid var(--ink); background: #fff; color: var(--ink); padding: 0.35rem 0.7rem;
+  }
+  button.primary { background: var(--ink); color: #fff; }
+  .chips button { font-size: 0.85rem; padding: 0.2rem 0.6rem; }
+  input[type=range] { width: 100%; margin-top: 0.5rem; accent-color: var(--ink); }
+  details summary { cursor: pointer; font-weight: 650; }
+  details[open] summary { margin-bottom: 0.75rem; }
+  .work { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.85rem; background: #f2f2ef; padding: 0.5rem; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }
+  .error { color: var(--reject); font-weight: 600; }
+
+  figure { margin: 0; }
+  #plot { width: 100%; height: auto; display: block; }
+  figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.4rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.88rem; margin-top: 0.5rem; }
+  .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .sw { width: 22px; height: 14px; border: 1px solid #555; display: inline-block; }
+  .sw.rej { background: repeating-linear-gradient(45deg, var(--reject) 0 3px, var(--reject-bg) 3px 7px); }
+  .sw.pv { background: var(--pval-bg); border-color: var(--pval); }
+  .sw.stat { width: 0; height: 16px; border: 0; border-left: 3px solid var(--ink); }
+  .sw.crit { width: 0; height: 16px; border: 0; border-left: 3px dashed var(--reject); }
+
+  .decision { margin-top: 1rem; padding: 0.8rem 1rem; border-radius: 8px; border: 2px solid; font-size: 1.05rem; }
+  .decision.reject { border-color: var(--reject); background: #fff5f4; }
+  .decision.fail { border-color: var(--ok); background: #f2fbf4; }
+  .decision strong { font-size: 1.15rem; }
+  .steps { display: grid; gap: 1rem; grid-template-columns: 1fr; margin-top: 1rem; }
+  .steps.two { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 700px) { .steps.two { grid-template-columns: 1fr; } }
+  .steps h2 { font-size: 1.05rem; margin: 0 0 0.4rem; }
+  .steps ol { margin: 0; padding-left: 1.3rem; }
+  .steps li { margin-bottom: 0.4rem; }
+  .note { font-size: 0.85rem; color: var(--muted); margin-top: 0.75rem; }
+  .toolbar { display: flex; gap: 0.5rem; align-items: center; margin-top: 1rem; flex-wrap: wrap; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+  footer { max-width: 1200px; margin: 0 auto; padding: 0 1.5rem 2rem; font-size: 0.82rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hypothesis Test Visualizer</h1>
+  <p>Enter your test statistic and see where it lands. Switch between the <strong>rejection-region</strong> method and the <strong>p-value</strong> method, or show both at once. The two methods always reach the same decision.</p>
+</header>
+
+<main>
+  <div class="controls">
+    <section class="panel" aria-labelledby="settings-h">
+      <h2 id="settings-h" class="sr-only">Test settings</h2>
+
+      <fieldset>
+        <legend>Method</legend>
+        <div class="seg" role="radiogroup">
+          <label><input type="radio" name="method" value="rr" checked><span>Rejection region</span></label>
+          <label><input type="radio" name="method" value="pv"><span>p-value</span></label>
+          <label><input type="radio" name="method" value="both"><span>Both</span></label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="dist">Distribution of the test statistic</label>
+        <select id="dist">
+          <option value="z">Standard Normal (z)</option>
+          <option value="t">Student's t</option>
+          <option value="chi2">Chi-square (χ²)</option>
+          <option value="f">F</option>
+        </select>
+      </div>
+
+      <div class="field" id="df-wrap" hidden>
+        <label for="df">Degrees of freedom (df)</label>
+        <input type="number" id="df" min="0.1" step="1" value="20" inputmode="decimal">
+      </div>
+      <div class="row" id="f-wrap" hidden>
+        <div class="field">
+          <label for="df1">Numerator df</label>
+          <input type="number" id="df1" min="0.1" step="1" value="3" inputmode="decimal">
+        </div>
+        <div class="field">
+          <label for="df2">Denominator df</label>
+          <input type="number" id="df2" min="0.1" step="1" value="30" inputmode="decimal">
+        </div>
+      </div>
+
+      <fieldset>
+        <legend>Alternative hypothesis (H₁)</legend>
+        <div class="seg" role="radiogroup">
+          <label><input type="radio" name="tail" value="left"><span>Left-tailed (&lt;)</span></label>
+          <label><input type="radio" name="tail" value="two" checked><span>Two-tailed (≠)</span></label>
+          <label><input type="radio" name="tail" value="right"><span>Right-tailed (&gt;)</span></label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label for="alpha">Significance level (α)</label>
+        <input type="number" id="alpha" min="0.0001" max="0.5" step="0.005" value="0.05" inputmode="decimal">
+        <div class="chips" aria-label="Common significance levels">
+          <button type="button" data-alpha="0.10">0.10</button>
+          <button type="button" data-alpha="0.05">0.05</button>
+          <button type="button" data-alpha="0.01">0.01</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="stat" id="stat-label">Test statistic (z)</label>
+        <input type="number" id="stat" step="0.01" value="2.00" inputmode="decimal">
+        <input type="range" id="stat-range" min="-6" max="6" step="0.01" value="2" aria-label="Test statistic slider">
+        <p class="hint">Drag the slider to watch the decision change.</p>
+      </div>
+      <p id="input-error" class="error" role="alert"></p>
+    </section>
+
+    <section class="panel">
+      <details id="helper">
+        <summary>Compute the test statistic from summary data</summary>
+        <div class="field">
+          <label for="h-type">Type of test</label>
+          <select id="h-type">
+            <option value="mean">One-sample mean (z or t)</option>
+            <option value="prop">One-sample proportion (z)</option>
+            <option value="diff">Difference in two means (z or t)</option>
+            <option value="reg">Regression coefficient (t)</option>
+          </select>
+        </div>
+        <div id="h-fields"></div>
+        <button type="button" class="primary" id="h-go">Use this statistic</button>
+        <p id="h-error" class="error" role="alert"></p>
+        <div id="h-work" class="work" hidden aria-live="polite"></div>
+      </details>
+    </section>
+  </div>
+
+  <section class="panel output" aria-labelledby="out-h">
+    <h2 id="out-h" class="sr-only">Results</h2>
+    <figure>
+      <svg id="plot" viewBox="0 0 760 420" role="img" aria-labelledby="plot-title plot-desc">
+        <title id="plot-title">Sampling distribution of the test statistic</title>
+        <desc id="plot-desc"></desc>
+      </svg>
+      <figcaption id="caption" aria-hidden="true"></figcaption>
+      <div class="legend" id="legend"></div>
+    </figure>
+
+    <div id="decision" class="decision" aria-live="polite"></div>
+    <div id="steps" class="steps"></div>
+    <p class="note" id="notation-note">Notation: the subscript on a critical value is the area to its <em>right</em>. For example, z<sub>0.025</sub> = 1.960 means P(Z &gt; 1.960) = 0.025.</p>
+
+    <div class="toolbar">
+      <button type="button" id="copy-link">Copy link to this example</button>
+      <span id="copy-msg" role="status" class="hint"></span>
+    </div>
+  </section>
+</main>
+
+<footer>
+  The link updates as you change settings, so you can share a specific example with students (for example, in Canvas).
+</footer>
+
+<script>
+"use strict";
+// ===================== MATH START =====================
+// Special functions (Numerical Recipes-style). No outside libraries needed.
+function gammaln(x) {
+  const c = [76.18009172947146, -86.50532032941677, 24.01409824083091,
+             -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let y = x, tmp = x + 5.5;
+  tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (let j = 0; j < 6; j++) ser += c[j] / ++y;
+  return -tmp + Math.log(2.5066282746310005 * ser / x);
+}
+// Regularized incomplete gamma: returns [P(a,x), Q(a,x)]
+function gammaPQ(a, x) {
+  if (x <= 0) return [0, 1];
+  const lnPre = -x + a * Math.log(x) - gammaln(a);
+  if (x < a + 1) {
+    let ap = a, sum = 1 / a, del = sum;
+    for (let n = 0; n < 2000; n++) {
+      ap += 1; del *= x / ap; sum += del;
+      if (Math.abs(del) < Math.abs(sum) * 1e-16) break;
+    }
+    const P = sum * Math.exp(lnPre);
+    return [P, 1 - P];
+  }
+  const FPMIN = 1e-300;
+  let b = x + 1 - a, c = 1 / FPMIN, d = 1 / b, h = d;
+  for (let i = 1; i < 2000; i++) {
+    const an = -i * (i - a);
+    b += 2; d = an * d + b; if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = b + an / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d; const del = d * c; h *= del;
+    if (Math.abs(del - 1) < 1e-16) break;
+  }
+  const Q = Math.exp(lnPre) * h;
+  return [1 - Q, Q];
+}
+function betacf(a, b, x) {
+  const MAXIT = 1000, EPS = 1e-16, FPMIN = 1e-300;
+  const qab = a + b, qap = a + 1, qam = a - 1;
+  let c = 1, d = 1 - qab * x / qap;
+  if (Math.abs(d) < FPMIN) d = FPMIN;
+  d = 1 / d; let h = d;
+  for (let m = 1; m <= MAXIT; m++) {
+    const m2 = 2 * m;
+    let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d; h *= d * c;
+    aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+    d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d; const del = d * c; h *= del;
+    if (Math.abs(del - 1) < EPS) break;
+  }
+  return h;
+}
+// Regularized incomplete beta I_x(a, b)
+function ibeta(x, a, b) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(gammaln(a + b) - gammaln(a) - gammaln(b) + a * Math.log(x) + b * Math.log(1 - x));
+  if (x < (a + 1) / (a + b + 2)) return bt * betacf(a, b, x) / a;
+  return 1 - bt * betacf(b, a, 1 - x) / b;
+}
+
+function normPdf(x) { return Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI); }
+function normCdf(x) {
+  const Q = gammaPQ(0.5, 0.5 * x * x)[1];
+  return x < 0 ? 0.5 * Q : 1 - 0.5 * Q;
+}
+function tPdf(x, v) {
+  return Math.exp(gammaln((v + 1) / 2) - gammaln(v / 2) - 0.5 * Math.log(v * Math.PI)
+                  - ((v + 1) / 2) * Math.log(1 + x * x / v));
+}
+function tCdf(x, v) {
+  const p = 0.5 * ibeta(v / (v + x * x), v / 2, 0.5);
+  return x > 0 ? 1 - p : p;
+}
+function chi2Pdf(x, k) {
+  if (x <= 0) return k < 2 ? Infinity : (k === 2 ? 0.5 : 0);
+  return Math.exp((k / 2 - 1) * Math.log(x) - x / 2 - (k / 2) * Math.LN2 - gammaln(k / 2));
+}
+function fPdf(x, d1, d2) {
+  if (x <= 0) return d1 < 2 ? Infinity : (d1 === 2 ? 1 : 0);
+  const lnB = gammaln(d1 / 2) + gammaln(d2 / 2) - gammaln((d1 + d2) / 2);
+  return Math.exp(0.5 * (d1 * Math.log(d1 * x) + d2 * Math.log(d2) - (d1 + d2) * Math.log(d1 * x + d2))
+                  - Math.log(x) - lnB);
+}
+
+function makeDist(s) {
+  if (s.dist === "z") return {
+    key: "z", sym: "z", svgSym: "z", rv: "Z", symmetric: true, name: "standard Normal (z) distribution",
+    pdf: normPdf, cdf: normCdf, sf: x => normCdf(-x)
+  };
+  if (s.dist === "t") { const v = s.df; return {
+    key: "t", sym: "t", svgSym: "t", rv: "T", symmetric: true, name: `t distribution with ${fmtNum(v)} degrees of freedom`,
+    pdf: x => tPdf(x, v), cdf: x => tCdf(x, v), sf: x => tCdf(-x, v)
+  }; }
+  if (s.dist === "chi2") { const k = s.df; return {
+    key: "chi2", sym: "χ<sup>2</sup>", svgSym: "χ²", rv: "χ<sup>2</sup>", symmetric: false, name: `chi-square distribution with ${fmtNum(k)} degrees of freedom`,
+    pdf: x => chi2Pdf(x, k), cdf: x => gammaPQ(k / 2, x / 2)[0], sf: x => gammaPQ(k / 2, x / 2)[1],
+    capY: k < 2
+  }; }
+  const d1 = s.df1, d2 = s.df2;
+  return {
+    key: "f", sym: "F", svgSym: "F", rv: "F", symmetric: false, name: `F distribution with ${fmtNum(d1)} and ${fmtNum(d2)} degrees of freedom`,
+    pdf: x => fPdf(x, d1, d2),
+    cdf: x => x <= 0 ? 0 : ibeta(d1 * x / (d1 * x + d2), d1 / 2, d2 / 2),
+    sf: x => x <= 0 ? 1 : ibeta(d2 / (d2 + d1 * x), d2 / 2, d1 / 2),
+    capY: d1 < 2
+  };
+}
+
+// Lower-tail quantile: x such that P(X <= x) = p
+function quantile(D, p) {
+  const upper = p > 0.5, target = upper ? 1 - p : p;
+  let lo = D.symmetric ? -1 : 0, hi = 1;
+  if (D.symmetric) { while (D.cdf(lo) > p && lo > -1e9) lo *= 2; }
+  while (D.sf(hi) > 1 - p && hi < 1e9) hi *= 2;
+  for (let i = 0; i < 200; i++) {
+    const mid = (lo + hi) / 2;
+    const tooLow = upper ? D.sf(mid) > target : D.cdf(mid) < target;
+    if (tooLow) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+// Core test computation, shared by the plot and the write-up
+function runTest(s) {
+  const D = makeDist(s), a = s.alpha, x = s.stat;
+  const crit = {};
+  if (s.tail === "right") crit.hi = quantile(D, 1 - a);
+  else if (s.tail === "left") crit.lo = quantile(D, a);
+  else { crit.lo = quantile(D, a / 2); crit.hi = quantile(D, 1 - a / 2); }
+
+  let p, pRegions;
+  if (s.tail === "right") { p = D.sf(x); pRegions = [[x, Infinity]]; }
+  else if (s.tail === "left") { p = D.cdf(x); pRegions = [[-Infinity, x]]; }
+  else if (D.symmetric) {
+    const ax = Math.abs(x); p = Math.min(1, 2 * D.sf(ax));
+    pRegions = [[-Infinity, -ax], [ax, Infinity]];
+  } else {
+    const lower = D.cdf(x), upperP = D.sf(x);
+    p = Math.min(1, 2 * Math.min(lower, upperP));
+    if (upperP <= lower) pRegions = [[x, Infinity], [-Infinity, quantile(D, upperP)]];
+    else pRegions = [[-Infinity, x], [quantile(D, 1 - lower), Infinity]];
+  }
+  const inRR = (crit.hi !== undefined && x > crit.hi) || (crit.lo !== undefined && x < crit.lo);
+  return { D, crit, p, pRegions, reject: inRR, pReject: p < a };
+}
+// ===================== MATH END =====================
+
+// ---------- formatting ----------
+function fmtNum(x, d) {
+  if (!isFinite(x)) return String(x);
+  if (d === undefined) return String(+x.toFixed(6));
+  const s = x.toFixed(d);
+  return /^-0\.?0*$/.test(s) ? s.slice(1) : s;
+}
+function fmtStat(x) { return fmtNum(x, 3); }
+function fmtP(p) {
+  if (p < 0.0001) return "< 0.0001";
+  return fmtNum(p, 4);
+}
+function fmtPeq(p) { return p < 0.0001 ? "p < 0.0001" : "p = " + fmtNum(p, 4); }
+function fmtA(a) { return String(+a.toFixed(6)); }
+function minus(s) { return s.replace(/^-/, "−"); }
+
+// ---------- state ----------
+const state = { method: "rr", dist: "z", df: 20, df1: 3, df2: 30, tail: "two", alpha: 0.05, stat: 2.0 };
+const $ = id => document.getElementById(id);
+
+function loadHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const num = (k, lo) => { const v = parseFloat(h.get(k)); return isFinite(v) && (lo === undefined || v > lo) ? v : undefined; };
+  if (["rr", "pv", "both"].includes(h.get("m"))) state.method = h.get("m");
+  if (["z", "t", "chi2", "f"].includes(h.get("d"))) state.dist = h.get("d");
+  if (["left", "right", "two"].includes(h.get("tail"))) state.tail = h.get("tail");
+  const df = num("df", 0), df1 = num("df1", 0), df2 = num("df2", 0), a = num("a", 0), s = num("s");
+  if (df) state.df = df; if (df1) state.df1 = df1; if (df2) state.df2 = df2;
+  if (a && a < 1) state.alpha = a; if (s !== undefined) state.stat = s;
+}
+function saveHash() {
+  const p = new URLSearchParams({ m: state.method, d: state.dist, tail: state.tail, a: fmtA(state.alpha), s: String(state.stat) });
+  if (state.dist === "t" || state.dist === "chi2") p.set("df", String(state.df));
+  if (state.dist === "f") { p.set("df1", String(state.df1)); p.set("df2", String(state.df2)); }
+  history.replaceState(null, "", "#" + p.toString());
+}
+function syncInputs() {
+  document.querySelector(`input[name=method][value=${state.method}]`).checked = true;
+  document.querySelector(`input[name=tail][value=${state.tail}]`).checked = true;
+  $("dist").value = state.dist;
+  $("df").value = state.df; $("df1").value = state.df1; $("df2").value = state.df2;
+  $("alpha").value = state.alpha;
+  $("stat").value = state.stat;
+  updateStatControls();
+}
+function updateStatControls() {
+  $("df-wrap").hidden = !(state.dist === "t" || state.dist === "chi2");
+  $("f-wrap").hidden = state.dist !== "f";
+  const symLabel = { z: "z", t: "t", chi2: "χ²", f: "F" }[state.dist];
+  $("stat-label").textContent = `Test statistic (${symLabel})`;
+  const r = $("stat-range");
+  if (state.dist === "z" || state.dist === "t") { r.min = -6; r.max = 6; }
+  else {
+    let hi = 10;
+    try { if (validState()) hi = Math.ceil(quantile(makeDist(state), 0.999) * 1.5); } catch (e) {}
+    r.min = 0; r.max = Math.max(5, hi);
+  }
+  r.value = state.stat;
+}
+function validState() {
+  if (!(state.alpha > 0 && state.alpha < 0.5)) return "α must be between 0 and 0.5.";
+  if ((state.dist === "t" || state.dist === "chi2") && !(state.df > 0)) return "Degrees of freedom must be positive.";
+  if (state.dist === "f" && !(state.df1 > 0 && state.df2 > 0)) return "Both degrees of freedom must be positive.";
+  if (!isFinite(state.stat)) return "Enter a numeric test statistic.";
+  if ((state.dist === "chi2" || state.dist === "f") && state.stat < 0) return `A ${state.dist === "f" ? "F" : "chi-square"} statistic cannot be negative.`;
+  return "";
+}
+
+// ---------- critical-value notation ----------
+function critName(D, areaRight) {
+  const a = fmtA(areaRight);
+  if (D.key === "z") return `z<sub>${a}</sub>`;
+  if (D.key === "t") return `t<sub>${a}, ${fmtNum(state.df)}</sub>`;
+  if (D.key === "chi2") return `χ<sup>2</sup><sub>${a}, ${fmtNum(state.df)}</sub>`;
+  return `F<sub>${a}; ${fmtNum(state.df1)}, ${fmtNum(state.df2)}</sub>`;
+}
+
+// ---------- plot ----------
+const W = 760, H = 420, M = { l: 56, r: 26, t: 30, b: 96 };
+function niceTicks(lo, hi, n) {
+  const span = hi - lo, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag, step = (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+function draw(R) {
+  const { D, crit, pRegions } = R, x0 = state.stat, method = state.method;
+  const critVals = [crit.lo, crit.hi].filter(v => v !== undefined);
+  const maxCrit = Math.max(...critVals.map(Math.abs));
+  let xmin, xmax;
+  if (D.symmetric) {
+    const base = Math.max(4, 1.15 * maxCrit);
+    const r = Math.min(Math.max(base, 1.15 * Math.abs(x0)), Math.max(base, 12));
+    xmin = -r; xmax = r;
+  } else {
+    let base = Math.max(quantile(D, 0.995), 1.15 * maxCrit);
+    if (method !== "rr") for (const [a, b] of pRegions) if (isFinite(b) && b > 0) base = Math.max(base, Math.min(1.1 * b, 3 * base));
+    xmin = 0; xmax = Math.min(Math.max(base, 1.12 * x0), 3 * base);
+  }
+  const eps = (xmax - xmin) * 1e-4;
+  const N = 500, pts = [];
+  for (let i = 0; i <= N; i++) {
+    let x = xmin + (xmax - xmin) * i / N;
+    if (!D.symmetric && x <= 0) x = eps;
+    pts.push([x, D.pdf(x)]);
+  }
+  let ymax = Math.max(...pts.map(p => p[1]).filter(isFinite));
+  if (D.capY) ymax = D.pdf(quantile(D, 0.25)) * 1.3;
+  ymax *= 1.12;
+
+  const base = H - M.b, top = M.t;
+  const sx = x => M.l + (x - xmin) / (xmax - xmin) * (W - M.l - M.r);
+  const sy = y => base - Math.min(y, ymax * 1.5) / ymax * (base - top);
+  const halo = 'paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round"';
+
+  function areaPath(a, b) {
+    a = Math.max(a, xmin); b = Math.min(b, xmax);
+    if (!(b > a)) return "";
+    const n = 200; let d = `M${sx(a).toFixed(2)},${base}`;
+    for (let i = 0; i <= n; i++) {
+      let x = a + (b - a) * i / n; if (!D.symmetric && x <= 0) x = eps;
+      d += `L${sx(x).toFixed(2)},${sy(D.pdf(x)).toFixed(2)}`;
+    }
+    return d + `L${sx(b).toFixed(2)},${base}Z`;
+  }
+
+  let svg = `<title id="plot-title">Sampling distribution of the test statistic</title><desc id="plot-desc"></desc>
+  <defs>
+    <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="7" height="7" fill="#fde2e1"/><line x1="0" y1="0" x2="0" y2="7" stroke="#b42318" stroke-width="3"/>
+    </pattern>
+    <clipPath id="clip"><rect x="${M.l}" y="${top - 4}" width="${W - M.l - M.r}" height="${base - top + 4}"/></clipPath>
+  </defs>`;
+
+  // shaded areas
+  svg += `<g clip-path="url(#clip)">`;
+  if (method !== "rr") for (const [a, b] of pRegions) svg += `<path d="${areaPath(a, b)}" fill="rgba(29,78,216,0.30)" stroke="none"/>`;
+  if (method !== "pv") {
+    if (crit.lo !== undefined) svg += `<path d="${areaPath(-Infinity, crit.lo)}" fill="url(#hatch)" opacity="${method === "both" ? 0.75 : 1}"/>`;
+    if (crit.hi !== undefined) svg += `<path d="${areaPath(crit.hi, Infinity)}" fill="url(#hatch)" opacity="${method === "both" ? 0.75 : 1}"/>`;
+  }
+  // curve
+  svg += `<path d="M${pts.map(p => `${sx(p[0]).toFixed(2)},${sy(p[1]).toFixed(2)}`).join("L")}" fill="none" stroke="#1a1a1a" stroke-width="2.5"/>`;
+  svg += `</g>`;
+
+  // axis
+  svg += `<line x1="${M.l}" y1="${base}" x2="${W - M.r}" y2="${base}" stroke="#1a1a1a" stroke-width="1.5"/>`;
+  for (const t of niceTicks(xmin, xmax, 9)) {
+    const X = sx(t);
+    svg += `<line x1="${X}" y1="${base}" x2="${X}" y2="${base + 6}" stroke="#1a1a1a"/>`;
+    svg += `<text x="${X}" y="${base + 21}" text-anchor="middle" font-size="13" fill="#333">${minus(fmtNum(t))}</text>`;
+  }
+
+  // region bar (rejection-region method)
+  if (method !== "pv") {
+    const yb = base + 34, hb = 24;
+    const segs = [];
+    const L = crit.lo !== undefined ? Math.max(crit.lo, xmin) : xmin;
+    const U = crit.hi !== undefined ? Math.min(crit.hi, xmax) : xmax;
+    if (crit.lo !== undefined && crit.lo > xmin) segs.push([xmin, L, true]);
+    segs.push([L, U, false]);
+    if (crit.hi !== undefined && crit.hi < xmax) segs.push([U, xmax, true]);
+    for (const [a, b, rej] of segs) {
+      const X1 = sx(a), X2 = sx(b), w = X2 - X1;
+      svg += `<rect x="${X1}" y="${yb}" width="${w}" height="${hb}" fill="${rej ? "url(#hatch)" : "#e8e8e5"}" stroke="#555" stroke-width="1"/>`;
+      const label = rej ? (w > 95 ? "Reject H₀" : w > 40 ? "Reject" : "") : (w > 130 ? "Fail to reject H₀" : w > 60 ? "Fail to reject" : "");
+      if (label) svg += `<text x="${X1 + w / 2}" y="${yb + 16.5}" text-anchor="middle" font-size="13" font-weight="700" fill="${rej ? "#7a1610" : "#333"}" ${halo}>${label}</text>`;
+    }
+  }
+
+  // critical value lines
+  if (method !== "pv") for (const c of critVals) {
+    if (c < xmin || c > xmax) continue;
+    const X = sx(c), XSt = sx(Math.min(Math.max(x0, xmin), xmax));
+    let right = c > (xmin + xmax) / 2 || (!D.symmetric && critVals.length === 1);
+    // keep the label off the test-statistic line
+    if (Math.abs(XSt - X) < 95) right = XSt < X;
+    svg += `<line x1="${X}" y1="${base}" x2="${X}" y2="${top + 22}" stroke="#b42318" stroke-width="2.5" stroke-dasharray="7 5"/>`;
+    svg += `<text x="${X + (right ? 6 : -6)}" y="${top + 36}" text-anchor="${right ? "start" : "end"}" font-size="13" font-weight="700" fill="#b42318" ${halo}>c = ${minus(fmtStat(c))}</text>`;
+  }
+
+  // test statistic line
+  const off = x0 < xmin || x0 > xmax;
+  const xs = Math.min(Math.max(x0, xmin), xmax), XS = sx(xs);
+  const statRight = xs > (xmin + xmax) / 2;
+  svg += `<line x1="${XS}" y1="${base}" x2="${XS}" y2="${top}" stroke="#1a1a1a" stroke-width="3"/>`;
+  svg += `<circle cx="${XS}" cy="${base}" r="5" fill="#1a1a1a"/>`;
+  const statTxt = `${D.svgSym} = ${minus(fmtStat(x0))}${off ? (x0 > xmax ? " (off chart →)" : " (← off chart)") : ""}`;
+  svg += `<text x="${XS + (statRight ? -6 : 6)}" y="${top + 12}" text-anchor="${statRight ? "end" : "start"}" font-size="14" font-weight="700" fill="#1a1a1a" ${halo}>${esc(statTxt)}</text>`;
+
+  // p-value label
+  if (method !== "rr") {
+    const two = state.tail === "two";
+    const txt = two ? `each blue tail = p/2 = ${fmtP(R.p / 2)}` : `blue area = p = ${fmtP(R.p)}`;
+    // place it toward the shaded tail on the statistic's side
+    const tailRight = state.tail === "right" || (two && (D.symmetric ? x0 >= 0 : pRegions[0][1] === Infinity));
+    const anchorRight = !tailRight; // text extends into the tail
+    let tx = XS + (tailRight ? 8 : -8);
+    let anchor = tailRight ? "start" : "end";
+    if (tailRight && XS > W - 200) { tx = XS - 8; anchor = "end"; }
+    if (!tailRight && XS < M.l + 200) { tx = XS + 8; anchor = "start"; }
+    svg += `<text x="${tx}" y="${top + 60}" text-anchor="${anchor}" font-size="13" font-weight="700" fill="#1d4ed8" ${halo}>${esc(txt)}</text>`;
+  }
+
+  $("plot").innerHTML = svg;
+
+  // text description (for screen readers + caption)
+  let desc = `Curve of the ${D.name.replace(/<[^>]+>/g, "")}. `;
+  if (method !== "pv") {
+    if (state.tail === "two") desc += `Rejection regions are shaded below ${minus(fmtStat(crit.lo))} and above ${minus(fmtStat(crit.hi))}. `;
+    else if (state.tail === "right") desc += `The rejection region is shaded above ${minus(fmtStat(crit.hi))}. `;
+    else desc += `The rejection region is shaded below ${minus(fmtStat(crit.lo))}. `;
+  }
+  if (method !== "rr") desc += `The area beyond the test statistic is shaded in blue; it equals the p-value, ${fmtPeq(R.p)}. `;
+  desc += `The test statistic is ${minus(fmtStat(x0))}` + (method !== "pv" ? (R.reject ? ", which falls in the rejection region." : ", which does not fall in the rejection region.") : ".");
+  $("plot").querySelector("desc").textContent = desc;
+  $("caption").textContent = desc;
+}
+
+// ---------- write-up ----------
+function rrSteps(R) {
+  const { D, crit } = R, a = state.alpha, s = D.sym, x = state.stat, X = minus(fmtStat(x));
+  const cl = crit.lo !== undefined ? minus(fmtStat(crit.lo)) : "", cu = crit.hi !== undefined ? minus(fmtStat(crit.hi)) : "";
+  let s1, s2, s3;
+  if (state.tail === "right") {
+    s1 = `Right-tailed test, so all of α = ${fmtA(a)} goes in the right tail: ${critName(D, a)} = ${cu}.`;
+    s2 = `Reject H₀ if ${s} &gt; ${cu}.`;
+    s3 = x > crit.hi ? `${s} = ${X} is greater than ${cu}, so it falls <strong>in</strong> the rejection region.`
+                     : `${s} = ${X} is not greater than ${cu}, so it falls <strong>outside</strong> the rejection region.`;
+  } else if (state.tail === "left") {
+    const name = D.symmetric ? `−${critName(D, a)}` : critName(D, 1 - a);
+    s1 = `Left-tailed test, so all of α = ${fmtA(a)} goes in the left tail: ${name} = ${cl}.`;
+    s2 = `Reject H₀ if ${s} &lt; ${cl}.`;
+    s3 = x < crit.lo ? `${s} = ${X} is less than ${cl}, so it falls <strong>in</strong> the rejection region.`
+                     : `${s} = ${X} is not less than ${cl}, so it falls <strong>outside</strong> the rejection region.`;
+  } else {
+    const h = a / 2;
+    const nameLo = D.symmetric ? `−${critName(D, h)}` : critName(D, 1 - h);
+    s1 = `Two-tailed test, so split α = ${fmtA(a)} into α/2 = ${fmtA(h)} in each tail: ${nameLo} = ${cl} and ${critName(D, h)} = ${cu}.`;
+    s2 = `Reject H₀ if ${s} &lt; ${cl} or ${s} &gt; ${cu}.`;
+    if (x > crit.hi) s3 = `${s} = ${X} is greater than ${cu}, so it falls <strong>in</strong> the rejection region.`;
+    else if (x < crit.lo) s3 = `${s} = ${X} is less than ${cl}, so it falls <strong>in</strong> the rejection region.`;
+    else s3 = `${s} = ${X} is between ${cl} and ${cu}, so it falls <strong>outside</strong> the rejection region.`;
+  }
+  return `<h2>Rejection-region method</h2><ol>
+    <li><strong>Find the critical value${state.tail === "two" ? "s" : ""}.</strong> ${s1}</li>
+    <li><strong>State the rejection region.</strong> ${s2}</li>
+    <li><strong>Compare.</strong> ${s3}</li>
+    <li><strong>Decide.</strong> ${R.reject ? "Reject H₀." : "Fail to reject H₀."}</li></ol>`;
+}
+function pvSteps(R) {
+  const { D } = R, a = state.alpha, s = D.sym, rv = D.rv, x = state.stat, X = minus(fmtStat(x));
+  let s1;
+  if (state.tail === "right") s1 = `Right-tailed: p = P(${rv} ≥ ${X}) = ${fmtP(R.p)}.`;
+  else if (state.tail === "left") s1 = `Left-tailed: p = P(${rv} ≤ ${X}) = ${fmtP(R.p)}.`;
+  else if (D.symmetric) s1 = `Two-tailed: p = 2 × P(${rv} ≥ |${X}|) = 2 × ${fmtP(R.p / 2)} = ${fmtP(R.p)}.`;
+  else s1 = `Two-tailed: p = 2 × (the smaller of P(${rv} ≤ ${X}) and P(${rv} ≥ ${X})) = 2 × ${fmtP(R.p / 2)} = ${fmtP(R.p)}.`;
+  const cmp = R.p < a ? `${fmtPeq(R.p)} is less than α = ${fmtA(a)}.` : `p = ${fmtP(R.p)} is not less than α = ${fmtA(a)}.`;
+  return `<h2>p-value method</h2><ol>
+    <li><strong>Find the p-value.</strong> ${s1} This is the blue shaded area.</li>
+    <li><strong>Compare to α.</strong> ${cmp}</li>
+    <li><strong>Decide.</strong> ${R.pReject ? "Reject H₀." : "Fail to reject H₀."}</li></ol>`;
+}
+
+function legendHtml() {
+  const m = state.method, parts = [];
+  parts.push(`<span><i class="sw stat"></i>Test statistic</span>`);
+  if (m !== "pv") parts.push(`<span><i class="sw crit"></i>Critical value</span><span><i class="sw rej"></i>Rejection region (total area = α)</span>`);
+  if (m !== "rr") parts.push(`<span><i class="sw pv"></i>p-value area</span>`);
+  return parts.join("");
+}
+
+function render() {
+  const err = validState();
+  $("input-error").textContent = err;
+  if (err) return;
+  saveHash();
+  const R = runTest(state);
+  draw(R);
+  $("legend").innerHTML = legendHtml();
+
+  const reject = state.method === "pv" ? R.pReject : R.reject;
+  const pct = fmtA(state.alpha * 100);
+  const d = $("decision");
+  d.className = "decision " + (reject ? "reject" : "fail");
+  d.innerHTML = reject
+    ? `<strong>Reject H₀.</strong> At the ${pct}% significance level, the data provide sufficient evidence against H₀ in favor of H₁.`
+    : `<strong>Fail to reject H₀.</strong> At the ${pct}% significance level, the data do not provide sufficient evidence against H₀. (This does not prove H₀ is true.)`;
+
+  const st = $("steps");
+  if (state.method === "rr") { st.className = "steps"; st.innerHTML = `<div>${rrSteps(R)}</div>`; }
+  else if (state.method === "pv") { st.className = "steps"; st.innerHTML = `<div>${pvSteps(R)}</div>`; }
+  else {
+    st.className = "steps two";
+    st.innerHTML = `<div>${rrSteps(R)}</div><div>${pvSteps(R)}</div>`;
+  }
+  $("notation-note").hidden = state.method === "pv";
+}
+
+// ---------- summary-data helper ----------
+const HELPERS = {
+  mean: {
+    fields: [["xbar", "x̄ (sample mean)"], ["mu0", "μ₀ (value under H₀)"], ["sd", "Standard deviation"], ["n", "n (sample size)"]],
+    sdChoice: true,
+    calc(v, sdType) {
+      if (!(v.sd > 0)) return "The standard deviation must be positive.";
+      if (!(v.n >= 2)) return "n must be at least 2.";
+      const se = v.sd / Math.sqrt(v.n), stat = (v.xbar - v.mu0) / se;
+      if (sdType === "pop") return { dist: "z", stat,
+        work: `σ is the POPULATION standard deviation → use z.\n\nz = (x̄ − μ₀) / (σ / √n)\n  = (${v.xbar} − ${v.mu0}) / (${v.sd} / √${v.n})\n  = ${fmtNum(v.xbar - v.mu0, 4)} / ${fmtNum(se, 4)}\n  = ${fmtStat(stat)}` };
+      return { dist: "t", df: v.n - 1, stat,
+        work: `s is the SAMPLE standard deviation → use t with df = n − 1 = ${v.n - 1}.\n\nt = (x̄ − μ₀) / (s / √n)\n  = (${v.xbar} − ${v.mu0}) / (${v.sd} / √${v.n})\n  = ${fmtNum(v.xbar - v.mu0, 4)} / ${fmtNum(se, 4)}\n  = ${fmtStat(stat)}` };
+    }
+  },
+  prop: {
+    fields: [["phat", "p̂ (sample proportion)"], ["p0", "p₀ (value under H₀)"], ["n", "n (sample size)"]],
+    calc(v) {
+      if (!(v.p0 > 0 && v.p0 < 1)) return "p₀ must be between 0 and 1.";
+      if (!(v.phat >= 0 && v.phat <= 1)) return "p̂ must be between 0 and 1.";
+      if (!(v.n >= 1)) return "n must be positive.";
+      const se = Math.sqrt(v.p0 * (1 - v.p0) / v.n), stat = (v.phat - v.p0) / se;
+      return { dist: "z", stat,
+        work: `z = (p̂ − p₀) / √(p₀(1 − p₀) / n)\n  = (${v.phat} − ${v.p0}) / √(${v.p0}(1 − ${v.p0}) / ${v.n})\n  = ${fmtNum(v.phat - v.p0, 4)} / ${fmtNum(se, 4)}\n  = ${fmtStat(stat)}` };
+    }
+  },
+  diff: {
+    fields: [["x1", "x̄₁ (mean, group 1)"], ["x2", "x̄₂ (mean, group 2)"], ["d0", "Difference under H₀ (usually 0)"],
+             ["s1", "SD, group 1"], ["s2", "SD, group 2"], ["n1", "n₁"], ["n2", "n₂"]],
+    sdChoice: true,
+    defaults: { d0: 0 },
+    calc(v, sdType) {
+      if (!(v.s1 > 0 && v.s2 > 0)) return "Standard deviations must be positive.";
+      if (!(v.n1 >= 2 && v.n2 >= 2)) return "Each sample size must be at least 2.";
+      const a = v.s1 * v.s1 / v.n1, b = v.s2 * v.s2 / v.n2, se = Math.sqrt(a + b);
+      const stat = (v.x1 - v.x2 - v.d0) / se;
+      const body = `(x̄₁ − x̄₂ − d₀) / √(SD₁²/n₁ + SD₂²/n₂)\n  = (${v.x1} − ${v.x2} − ${v.d0}) / √(${v.s1}²/${v.n1} + ${v.s2}²/${v.n2})\n  = ${fmtNum(v.x1 - v.x2 - v.d0, 4)} / ${fmtNum(se, 4)}\n  = ${fmtStat(stat)}`;
+      if (sdType === "pop") return { dist: "z", stat, work: `Population SDs (σ₁, σ₂) given → use z.\n\nz = ${body}` };
+      const df = Math.floor((a + b) ** 2 / (a * a / (v.n1 - 1) + b * b / (v.n2 - 1)));
+      const dfCons = Math.min(v.n1, v.n2) - 1;
+      return { dist: "t", df, stat,
+        work: `Sample SDs (s₁, s₂) given → use t.\n\nt = ${body}\n\ndf (Welch, rounded down) = ${df}\n[Conservative alternative: df = min(n₁, n₂) − 1 = ${dfCons}]` };
+    }
+  },
+  reg: {
+    fields: [["b", "β̂ (estimated coefficient)"], ["b0", "β₀ under H₀ (usually 0)"], ["se", "SE(β̂)"], ["n", "n (observations)"], ["k", "k (number of regressors, excluding intercept)"]],
+    defaults: { b0: 0, k: 1 },
+    calc(v) {
+      if (!(v.se > 0)) return "The standard error must be positive.";
+      const df = v.n - v.k - 1;
+      if (!(df >= 1)) return "Need n − k − 1 ≥ 1.";
+      const stat = (v.b - v.b0) / v.se;
+      return { dist: "t", df, stat,
+        work: `t = (β̂ − β₀) / SE(β̂)\n  = (${v.b} − ${v.b0}) / ${v.se}\n  = ${fmtStat(stat)}\n\ndf = n − k − 1 = ${v.n} − ${v.k} − 1 = ${df}` };
+    }
+  }
+};
+function renderHelperFields() {
+  const H = HELPERS[$("h-type").value];
+  let html = "";
+  if (H.sdChoice) html += `<fieldset><legend class="label" style="font-size:.9rem">Which standard deviation is given?</legend>
+    <div class="seg"><label><input type="radio" name="sdtype" value="pop"><span>Population (σ)</span></label>
+    <label><input type="radio" name="sdtype" value="samp" checked><span>Sample (s)</span></label></div></fieldset>`;
+  for (const [k, lab] of H.fields) {
+    const dv = H.defaults && H.defaults[k] !== undefined ? H.defaults[k] : "";
+    html += `<div class="field"><label for="h-${k}">${lab}</label><input type="number" step="any" id="h-${k}" value="${dv}" inputmode="decimal"></div>`;
+  }
+  $("h-fields").innerHTML = html;
+  $("h-error").textContent = ""; $("h-work").hidden = true;
+}
+function runHelper() {
+  const H = HELPERS[$("h-type").value], v = {};
+  for (const [k, lab] of H.fields) {
+    const raw = $("h-" + k).value.trim();
+    const num = parseFloat(raw);
+    if (raw === "" || !isFinite(num)) { $("h-error").textContent = `Enter a value for ${lab}.`; return; }
+    v[k] = num;
+  }
+  const sdEl = document.querySelector("input[name=sdtype]:checked");
+  const out = H.calc(v, sdEl ? sdEl.value : null);
+  if (typeof out === "string") { $("h-error").textContent = out; return; }
+  $("h-error").textContent = "";
+  state.dist = out.dist; if (out.df) state.df = out.df;
+  state.stat = +out.stat.toFixed(4);
+  syncInputs();
+  $("h-work").textContent = out.work + "\n\n→ Copied into the test settings above. Choose H₁ and α there.";
+  $("h-work").hidden = false;
+  render();
+}
+
+// ---------- wiring ----------
+function num(id) { return parseFloat($(id).value); }
+document.querySelectorAll("input[name=method]").forEach(el => el.addEventListener("change", () => { state.method = el.value; render(); }));
+document.querySelectorAll("input[name=tail]").forEach(el => el.addEventListener("change", () => { state.tail = el.value; render(); }));
+$("dist").addEventListener("change", () => {
+  state.dist = $("dist").value;
+  if ((state.dist === "chi2" || state.dist === "f") && state.stat < 0) { state.stat = Math.abs(state.stat); $("stat").value = state.stat; }
+  if (state.dist === "chi2" && state.tail === "two" && state.stat < 1) { /* leave as is */ }
+  updateStatControls(); render();
+});
+["df", "df1", "df2"].forEach(id => $(id).addEventListener("input", () => { state[id] = num(id); updateStatControls(); render(); }));
+$("alpha").addEventListener("input", () => { state.alpha = num("alpha"); render(); });
+document.querySelectorAll("[data-alpha]").forEach(b => b.addEventListener("click", () => {
+  state.alpha = parseFloat(b.dataset.alpha); $("alpha").value = b.dataset.alpha; render();
+}));
+$("stat").addEventListener("input", () => { state.stat = num("stat"); $("stat-range").value = state.stat; render(); });
+$("stat-range").addEventListener("input", () => { state.stat = parseFloat($("stat-range").value); $("stat").value = state.stat; render(); });
+$("h-type").addEventListener("change", renderHelperFields);
+$("h-go").addEventListener("click", runHelper);
+$("copy-link").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(location.href); $("copy-msg").textContent = "Link copied."; }
+  catch (e) { $("copy-msg").textContent = "Copy failed. Copy the address bar instead."; }
+  setTimeout(() => { $("copy-msg").textContent = ""; }, 2500);
+});
+window.addEventListener("hashchange", () => { loadHash(); syncInputs(); render(); });
+
+loadHash();
+syncInputs();
+renderHelperFields();
+render();
+</script>
+</body>
+</html>
