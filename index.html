@@ -75,7 +75,8 @@
   .legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
   .sw { width: 22px; height: 14px; border: 1px solid #555; display: inline-block; }
   .sw.rej { background: repeating-linear-gradient(45deg, var(--reject) 0 3px, var(--reject-bg) 3px 7px); }
-  .sw.pv { background: var(--pval-bg); border-color: var(--pval); }
+  .sw.rej.light { background: repeating-linear-gradient(45deg, #d97a72 0 2.5px, #fdeceb 2.5px 7px); }
+  .sw.pv { background: rgba(29, 78, 216, 0.45); border-color: var(--pval); }
   .sw.stat { width: 0; height: 16px; border: 0; border-left: 3px solid var(--ink); }
   .sw.crit { width: 0; height: 16px; border: 0; border-left: 3px dashed var(--reject); }
 
@@ -483,7 +484,7 @@ function draw(R) {
   const base = H - M.b, top = M.t;
   const sx = x => M.l + (x - xmin) / (xmax - xmin) * (W - M.l - M.r);
   const sy = y => base - Math.min(y, ymax * 1.5) / ymax * (base - top);
-  const halo = 'paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round"';
+  const halo = 'paint-order="stroke" stroke="#fff" stroke-width="6" stroke-linejoin="round"';
 
   function areaPath(a, b) {
     a = Math.max(a, xmin); b = Math.min(b, xmax);
@@ -501,16 +502,18 @@ function draw(R) {
     <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <rect width="7" height="7" fill="#fde2e1"/><line x1="0" y1="0" x2="0" y2="7" stroke="#b42318" stroke-width="3"/>
     </pattern>
+    <pattern id="hatchLight" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="7" height="7" fill="#fdeceb"/><line x1="0" y1="0" x2="0" y2="7" stroke="#d97a72" stroke-width="2.5"/>
+    </pattern>
     <clipPath id="clip"><rect x="${M.l}" y="${top - 4}" width="${W - M.l - M.r}" height="${base - top + 4}"/></clipPath>
   </defs>`;
 
   // shaded areas
   svg += `<g clip-path="url(#clip)">`;
-  if (method !== "rr") for (const [a, b] of pRegions) svg += `<path d="${areaPath(a, b)}" fill="rgba(29,78,216,0.30)" stroke="none"/>`;
-  if (method !== "pv") {
-    if (crit.lo !== undefined) svg += `<path d="${areaPath(-Infinity, crit.lo)}" fill="url(#hatch)" opacity="${method === "both" ? 0.75 : 1}"/>`;
-    if (crit.hi !== undefined) svg += `<path d="${areaPath(crit.hi, Infinity)}" fill="url(#hatch)" opacity="${method === "both" ? 0.75 : 1}"/>`;
-  }
+  const aFill = method === "pv" ? "url(#hatchLight)" : "url(#hatch)";
+  if (crit.lo !== undefined) svg += `<path d="${areaPath(-Infinity, crit.lo)}" fill="${aFill}"/>`;
+  if (crit.hi !== undefined) svg += `<path d="${areaPath(crit.hi, Infinity)}" fill="${aFill}"/>`;
+  if (method !== "rr") for (const [a, b] of pRegions) svg += `<path d="${areaPath(a, b)}" fill="rgba(29,78,216,0.45)" stroke="#1d4ed8" stroke-width="1.5"/>`;
   // curve
   svg += `<path d="M${pts.map(p => `${sx(p[0]).toFixed(2)},${sy(p[1]).toFixed(2)}`).join("L")}" fill="none" stroke="#1a1a1a" stroke-width="2.5"/>`;
   svg += `</g>`;
@@ -551,6 +554,17 @@ function draw(R) {
     svg += `<text x="${X + (right ? 6 : -6)}" y="${top + 36}" text-anchor="${right ? "start" : "end"}" font-size="13" font-weight="700" fill="#b42318" ${halo}>c = ${minus(fmtStat(c))}</text>`;
   }
 
+  // alpha boundary and label (p-value mode)
+  if (method === "pv") for (const c of critVals) {
+    if (c < xmin || c > xmax) continue;
+    const X = sx(c), XSt = sx(Math.min(Math.max(x0, xmin), xmax));
+    let right = c > (xmin + xmax) / 2 || (!D.symmetric && critVals.length === 1);
+    if (Math.abs(XSt - X) < 140) right = XSt < X;
+    const txt = state.tail === "two" ? `red tail = α/2 = ${fmtA(state.alpha / 2)}` : `red area = α = ${fmtA(state.alpha)}`;
+    svg += `<line x1="${X}" y1="${base}" x2="${X}" y2="${Math.max(top + 22, sy(D.pdf(c)) - 30)}" stroke="#d97a72" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+    svg += `<text x="${X + (right ? 6 : -6)}" y="${top + 36}" text-anchor="${right ? "start" : "end"}" font-size="13" font-weight="700" fill="#b42318" ${halo}>${txt}</text>`;
+  }
+
   // test statistic line
   const off = x0 < xmin || x0 > xmax;
   const xs = Math.min(Math.max(x0, xmin), xmax), XS = sx(xs);
@@ -583,6 +597,7 @@ function draw(R) {
     else if (state.tail === "right") desc += `The rejection region is shaded above ${minus(fmtStat(crit.hi))}. `;
     else desc += `The rejection region is shaded below ${minus(fmtStat(crit.lo))}. `;
   }
+  if (method === "pv") desc += `For comparison, the area equal to α = ${fmtA(state.alpha)} is lightly hatched in red${state.tail === "two" ? " (α/2 in each tail)" : ""}. `;
   if (method !== "rr") desc += `The area beyond the test statistic is shaded in blue; it equals the p-value, ${fmtPeq(R.p)}. `;
   desc += `The test statistic is ${minus(fmtStat(x0))}` + (method !== "pv" ? (R.reject ? ", which falls in the rejection region." : ", which does not fall in the rejection region.") : ".");
   $("plot").querySelector("desc").textContent = desc;
@@ -630,7 +645,7 @@ function pvSteps(R) {
   const cmp = R.p < a ? `${fmtPeq(R.p)} is less than α = ${fmtA(a)}.` : `p = ${fmtP(R.p)} is not less than α = ${fmtA(a)}.`;
   return `<h2>p-value method</h2><ol>
     <li><strong>Find the p-value.</strong> ${s1} This is the blue shaded area.</li>
-    <li><strong>Compare to α.</strong> ${cmp}</li>
+    <li><strong>Compare to α.</strong> ${cmp} ${state.method === "pv" ? (R.pReject ? "On the graph, the blue area is smaller than the red α area: the test statistic is farther out than the critical value." : "On the graph, the blue area is at least as large as the red α area: the test statistic is not as far out as the critical value.") : ""}</li>
     <li><strong>Decide.</strong> ${R.pReject ? "Reject H₀." : "Fail to reject H₀."}</li></ol>`;
 }
 
@@ -638,6 +653,7 @@ function legendHtml() {
   const m = state.method, parts = [];
   parts.push(`<span><i class="sw stat"></i>Test statistic</span>`);
   if (m !== "pv") parts.push(`<span><i class="sw crit"></i>Critical value</span><span><i class="sw rej"></i>Rejection region (total area = α)</span>`);
+  if (m === "pv") parts.push(`<span><i class="sw rej light"></i>α area (for comparison)</span>`);
   if (m !== "rr") parts.push(`<span><i class="sw pv"></i>p-value area</span>`);
   return parts.join("");
 }
